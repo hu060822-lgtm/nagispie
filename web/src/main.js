@@ -57,17 +57,18 @@ function wakeTick() {
   $("#boot-sub").innerHTML = s < 4 ? "接上烤餅機……" :
     `伺服器剛剛在睡午覺，第一次打開要等 <b>半分鐘到一分鐘</b>。<br>已經等了 ${s} 秒${s > 30 ? "，快好了" : "，可以先去倒杯水"}`;
 }
-async function waitServer() {
+async function waitServer(url = `${API}/health`, label = "烤餅機預熱中") {
   wakeStart = Date.now();
+  clearInterval(wakeTimer);
   wakeTimer = setInterval(wakeTick, 400);
-  bootStep("烤餅機預熱中");
+  bootStep(label);
   for (;;) {
     try {
       const ctl = new AbortController();
       const t = setTimeout(() => ctl.abort(), 8000);
-      const r = await fetch(`${API}/health`, { signal: ctl.signal, cache: "no-store" });
+      const r = await fetch(url, { signal: ctl.signal, cache: "no-store" });
       clearTimeout(t);
-      if (r.ok) { clearInterval(wakeTimer); cells.forEach((c) => c.classList.add("on")); return r.json(); }
+      if (r.ok) { clearInterval(wakeTimer); cells.forEach((c) => c.classList.add("on")); return true; }
     } catch (e) { /* 還在睡 */ }
     await new Promise((r) => setTimeout(r, 2000));
     if (Date.now() - wakeStart > 180000) {
@@ -78,7 +79,20 @@ async function waitServer() {
   }
 }
 
+// 遊戲廳裡的其他遊戲：網址對應在 Discord 後台（/bs、/xy）
+const GAMES = {
+  kb: { name: "吸爆烤餅", line: "手牌剛好十張，撐過一輪就贏", who: "2 到 6 人", tilt: -2 },
+  bs: { name: "瞎掰王", line: "冷門名詞，大家編假解釋騙人", who: "3 人以上", tilt: 1.5, path: "/bs", health: "/healthz" },
+  xy: { name: "心有靈排", line: "照真心排名，猜中朋友的腦袋", who: "2 到 10 人", tilt: -1, path: "/xy", health: "/healthz" },
+};
+const gameUrl = (g) => (IN_DISCORD ? `/.proxy${GAMES[g].path}` : (params.get(g) || `/${g}-missing`));
+let user = { id: MOCK || "", name: params.get("name") || (MOCK ? `測試${MOCK}` : "") };
+function warmOthers() {      // 一打開就順便叫醒另外兩個遊戲的伺服器，選到時就不用等那麼久
+  for (const g of ["bs", "xy"]) fetch(gameUrl(g) + GAMES[g].health, { cache: "no-store" }).catch(() => {});
+}
+
 async function login() {
+  warmOthers();
   if (MOCK) { await waitServer(); return { token: null }; }
   const sdk = new DiscordSDK(CLIENT_ID);
   bootStep("連上 Discord");
@@ -90,7 +104,8 @@ async function login() {
   bootStep("確認你是誰");
   const r = await fetch(`${API}/token`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
   const { access_token } = await r.json();
-  await sdk.commands.authenticate({ access_token });
+  const auth = await sdk.commands.authenticate({ access_token });
+  user = { id: auth.user.id, name: auth.user.global_name || auth.user.username };
   return { token: access_token };
 }
 
@@ -110,12 +125,16 @@ function setConn(ok) {
   d.textContent = ok ? "小凪在線" : "小凪離線";
 }
 function onMsg(m) {
-  if (m.type === "welcome") { me = m.uid; botOnline = m.bot; boot.classList.add("gone"); setConn(m.bot); render(); }
-  else if (m.type === "status") { botOnline = m.bot; setConn(m.bot); render(); if (m.bot) toast("小凪連上了"); }
+  if (m.type === "welcome") { me = m.uid; botOnline = m.bot; setConn(m.bot); if (document.body.dataset.phase !== "pick" || kbStarted) render(); }
+  else if (m.type === "status") {
+    botOnline = m.bot; setConn(m.bot);
+    if (document.body.dataset.phase !== "pick" && !$("#game-frame")) render();
+    if (m.bot) toast("小凪連上了");
+  }
   else if (m.type === "state") {
     pub = m.public; mine = m.me;
     if (pub && pub.now) clockSkew = pub.now * 1000 - Date.now();
-    render();
+    if (document.body.dataset.phase !== "pick" && !$("#game-frame")) render();
   }
   else if (m.type === "toast") toast(m.text, m.bad);
   else if (m.type === "error") bootStep("登入失敗", esc(m.text));
@@ -183,12 +202,14 @@ function crumbs() {             // 贏的時候灑糖粉
 function render() {
   const root = $("#app");
   root.innerHTML = "";
+  document.body.dataset.phase = pub ? pub.phase : "empty";
   if (!pub) return renderEmpty(root);
   const ph = pub.phase;
   if (ph !== lastPhase) { if (ph === "over" && pub.winner) crumbs(); lastPhase = ph; }
   document.body.dataset.phase = ph;
 
   ap(root, h("header", { class: "mast" },
+    h("button", { class: "stamp back-inline", onclick: renderPicker }, "回遊戲廳"),
     h("h1", { class: "title" }, "吸爆烤餅"),
     ph === "lobby" ? h("p", { class: "mast-note" }, "手牌剛好十張，撐過一輪就贏")
       : h("p", { class: "mast-note" },
@@ -242,7 +263,7 @@ function receipt() {
 }
 
 function renderEmpty(root) {
-  ap(root, h("div", { class: "empty" },
+  ap(root, h("button", { class: "stamp back-inline", onclick: renderPicker }, "回遊戲廳"), h("div", { class: "empty" },
     waffle(botOnline ? 10 : 3, "big"),
     h("h2", {}, botOnline ? "這裡還沒有牌桌" : "在等小凪"),
     h("p", {}, botOnline ? "開一桌，叫大家進來這個畫面一起玩。"
@@ -372,12 +393,51 @@ function renderHand() {
   return wrap;
 }
 
+// ───────── 遊戲廳 ─────────
+let authToken = null, kbStarted = false;
+function renderPicker() {
+  document.body.dataset.phase = "pick";
+  const root = $("#app");
+  root.innerHTML = "";
+  ap(root, h("header", { class: "mast" }, h("h1", { class: "title" }, "小凪遊戲廳"),
+    h("p", { class: "mast-note" }, "這個頻道的人選同一個遊戲，就會進同一桌")));
+  const list = h("section", { class: "menu-board", "aria-label": "選遊戲" });
+  for (const [k, g] of Object.entries(GAMES)) {
+    list.append(h("button", { class: `menu-item mi-${k}`, style: `--r:${g.tilt}deg`, onclick: () => pickGame(k) },
+      h("span", { class: "mi-name" }, g.name),
+      h("span", { class: "mi-line" }, g.line),
+      h("span", { class: "mi-who" }, g.who)));
+  }
+  root.append(list);
+  ap(root, h("p", { class: "sub center-text" }, "瞎掰王和心有靈排放在別台伺服器，第一次打開一樣要等它醒來。"));
+}
+async function pickGame(k) {
+  if (k === "kb") {
+    $("#game-frame")?.remove();
+    if (!kbStarted) { kbStarted = true; connect(authToken); }
+    else render();
+    return;
+  }
+  boot.classList.remove("gone");
+  const ok = await waitServer(gameUrl(k) + GAMES[k].health, `${GAMES[k].name}的伺服器預熱中`).catch(() => false);
+  if (!ok) return;
+  const q = new URLSearchParams({ dc: channelId || guildId || "0", name: user.name || "", uid: user.id || "" });
+  $("#game-frame")?.remove();
+  const frame = h("div", { id: "game-frame" },
+    h("iframe", { src: `${gameUrl(k)}/?${q}`, title: GAMES[k].name, allow: "clipboard-write; autoplay" }),
+    h("button", { class: "stamp back", onclick: () => { frame.remove(); renderPicker(); } }, "回遊戲廳"));
+  document.body.append(frame);
+  boot.classList.add("gone");
+}
+
 // ───────── 開始 ─────────
 (async () => {
   try {
     const { token } = await login();
-    bootStep("上桌");
-    connect(token);
+    authToken = token;
+    boot.classList.add("gone");
+    const want = params.get("game");
+    if (want && GAMES[want]) pickGame(want); else renderPicker();
   } catch (e) {
     console.error(e);
     if (!$("#boot-text").textContent.includes("沒反應")) bootStep("出了點問題", esc(e.message || e));
