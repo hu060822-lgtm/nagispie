@@ -4,23 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>吸爆烤餅</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="app.css">
 <script>window.KB_CLIENT_ID = "__CLIENT_ID__";</script>
 </head>
 <body>
-<div id="boot">
-  <div class="boot-card">
-    <div class="boot-waffle">🧇</div>
-    <h1>吸爆烤餅</h1>
-    <div id="boot-text">準備中</div>
-    <div class="boot-track"><div id="boot-bar"></div></div>
-    <div id="boot-sub">第一次打開要等伺服器暖機，大約 30～60 秒</div>
+<div id="boot" role="status">
+  <div class="boot-sheet">
+    <h1 class="boot-title">吸爆烤餅</h1>
+    <div id="boot-waffle" class="waffle big" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <p id="boot-text">烤餅機預熱中</p>
+    <p id="boot-sub">第一次打開要等伺服器醒來，大約半分鐘到一分鐘。</p>
   </div>
 </div>
-<div id="app"></div>
-<i id="conn" class="conn off" title="小凪還沒連上"></i>
-<div id="toasts"></div>
-<div id="fx"></div>
+<main id="app"></main>
+<span id="conn" class="conn off">小凪離線</span>
+<div id="toasts" aria-live="polite"></div>
+<div id="fx" aria-hidden="true"></div>
 <script src="app.js"></script>
 </body>
 </html>
