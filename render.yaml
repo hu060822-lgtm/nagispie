@@ -1,0 +1,30 @@
+# Render Blueprint：一次建好兩個服務
+#   nagi-kb-web：遊戲畫面（Static Site，不會睡覺，打開馬上有「暖機中」畫面）
+#   nagi-kb-api：轉送伺服器（免費 Web Service，閒置 15 分鐘會睡，叫醒要 30～60 秒）
+services:
+  - type: web
+    name: nagi-kb-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r server/requirements.txt
+    startCommand: python server/app.py
+    healthCheckPath: /api/health
+    envVars:
+      - key: DISCORD_CLIENT_ID
+        sync: false
+      - key: DISCORD_CLIENT_SECRET
+        sync: false
+      - key: BRIDGE_SECRET
+        generateValue: true
+      - key: WEB_DIR
+        value: /nonexistent
+      - key: PYTHON_VERSION
+        value: 3.12.7
+  - type: web
+    name: nagi-kb-web
+    runtime: static
+    buildCommand: npm ci && npm run build
+    staticPublishPath: web/dist
+    envVars:
+      - key: DISCORD_CLIENT_ID
+        sync: false
